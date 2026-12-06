@@ -136,7 +136,6 @@ export class Browser {
     }
 
     get userAgent(): string {
-        // @ts-expect-error: Doesn't really matter at runtime; pointless
         return this.#requireHandle().userAgent;
     }
 

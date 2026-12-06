@@ -55,17 +55,52 @@ describe("Browser profile validation & lifecycle", () => {
     });
 
     it("rejects missing required profile fields before any network access", async () => {
-        const broken = structuredClone(safariBundle.profile);
-        delete (broken as Record<string, unknown>).engine;
+        const cases: Array<{
+            mutate: (profile: Record<string, unknown>) => void;
+            expected: string;
+        }> = [
+            {
+                mutate: p => {
+                    delete p.engine;
+                },
+                expected: "missing field `engine`",
+            },
+            {
+                mutate: p => {
+                    delete p.challenge_page_timeline;
+                },
+                expected: "missing field `challenge_page_timeline`",
+            },
+            {
+                mutate: p => {
+                    const rt = p.resource_timing as Record<string, unknown>;
+                    delete rt.request_lead_ms;
+                },
+                expected: "missing field `request_lead_ms`",
+            },
+            {
+                mutate: p => {
+                    const rt = p.resource_timing as Record<string, unknown>;
+                    const nav = rt.navigation as Record<string, unknown>;
+                    delete nav.load_ms;
+                },
+                expected: "missing field `load_ms`",
+            },
+        ];
 
-        await expect(Browser.create(broken)).rejects.toSatisfy(err => {
-            expect(isCfsolveError(err)).toBe(true);
-            const cfErr = err as CfsolveError;
-            expect(cfErr.code).toBe("config");
-            expect(cfErr.retryable).toBe(false);
-            expect(cfErr.message).toContain("missing field `engine`");
-            return true;
-        });
+        for (const { mutate, expected } of cases) {
+            const broken = structuredClone(safariBundle.profile);
+            mutate(broken as Record<string, unknown>);
+
+            await expect(Browser.create(broken)).rejects.toSatisfy(err => {
+                expect(isCfsolveError(err)).toBe(true);
+                const cfErr = err as CfsolveError;
+                expect(cfErr.code).toBe("config");
+                expect(cfErr.retryable).toBe(false);
+                expect(cfErr.message).toContain(expected);
+                return true;
+            });
+        }
     });
 
     it("rejects mismatched answers reference digest", async () => {

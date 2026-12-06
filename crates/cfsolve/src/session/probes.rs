@@ -19,7 +19,6 @@ use crate::js::{self, JsObject, JsValue, Options, Payload, Window, json};
 use crate::performance_clock::{self, PerformanceClock};
 use crate::platform;
 use crate::resource_timing::LoadTiming;
-use crate::stage2::call_stack;
 use crate::stage2::payload::State;
 use crate::stage2::probes::{
     clock, host_reachability, ice, image, performance, private_token, websocket_echo, worker_fetch,
@@ -28,6 +27,7 @@ use crate::stage2::records::{Probe, ProbePlan};
 use crate::stage2::registry::{Facts, Kind, Observed, Operation, Treatment};
 use crate::stage2::replay::{self, Replay};
 use crate::stage2::trace::Trace;
+use crate::stage2::{array_marker, call_stack};
 
 /// Timeout for host reachability fetches. Browsers report these hosts as unreachable within
 /// milliseconds.
@@ -74,14 +74,18 @@ pub(crate) async fn prepare(
     // Resource timings now include the first POST and probe requests.
     if let Some(timing) = &merged.state.timing {
         let mut resources = merged.resources.clone();
-        let origin = merged.time_origin_ms;
-        resources.push(timing.entry(&session.first_post, origin));
-        resources.extend(fetches.iter().map(|fetch| timing.entry(fetch, origin)));
+        let timeline = &merged.timeline;
+        resources.push(timing.report(&timeline.resource(&session.first_post)));
+        resources.extend(
+            fetches
+                .iter()
+                .map(|fetch| timing.report(&timeline.resource(fetch))),
+        );
         options.insert(timing.option.clone(), JsValue::Array(resources));
     }
     // The sender logged the first POST after sending it.
     if let Some(log) = &merged.state.post_log {
-        log.record(&mut options, &session.first_post, merged.time_origin_ms)?;
+        log.record(&mut options, &session.first_post, merged.timeline.origin_ms)?;
     }
     // Build window values from installed globals, values read by the first payload, then
     // profile overrides.
@@ -98,7 +102,8 @@ pub(crate) async fn prepare(
         observed.performance = Some(performance::Measurement::observed(
             plan,
             probe.index,
-            &session.fetched.navigation,
+            &merged.timeline,
+            &merged.navigation,
             &session.first_post,
             &fetches,
             &fields.mark_name(session.request.ray()?),
@@ -119,6 +124,7 @@ pub(crate) async fn prepare(
         trace: Trace::recover(&session.fetched.source),
         controller: plan.controller_trace.as_deref(),
         globals: &globals,
+        array_marker: array_marker::recover(&session.fetched.source),
     };
     let records = records(
         plan,
@@ -203,7 +209,7 @@ async fn echo_websocket(
     let (client, iframe) = (session.client, &session.fetched.iframe);
     let url = fields.url(options, &iframe.url)?;
     let clock = PerformanceClock::from_epoch_origin(
-        session.merged.time_origin_ms,
+        session.merged.timeline.origin_ms,
         session.clock_resolution(),
     );
     let started_ms = performance_clock::epoch_ms();

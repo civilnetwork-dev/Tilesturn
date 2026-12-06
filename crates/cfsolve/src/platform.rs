@@ -63,11 +63,14 @@ pub(crate) fn epoch_us() -> i64 {
         .as_micros() as i64
 }
 
-/// Wall clock in microseconds since the Unix epoch via JavaScript `Date.now()`.
+/// Wall clock in microseconds since the Unix epoch, using `performance.timeOrigin + performance.now()`
+/// for sub-millisecond precision when available and falling back to `Date.now()`.
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn epoch_us() -> i64 {
-    (js_sys::Date::now() * 1000.0) as i64
+    js_performance_epoch_ms()
+        .map(|ms| (ms * 1000.0) as i64)
+        .unwrap_or_else(|| (js_sys::Date::now() * 1000.0) as i64)
 }
 
 /// Monotonic clock in microseconds, preserving absolute magnitude where available.
@@ -118,6 +121,23 @@ pub(crate) fn monotonic_us() -> i64 {
         last.set(clamped);
         clamped
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn js_performance_epoch_ms() -> Option<f64> {
+    use wasm_bindgen::JsValue;
+
+    let global = js_sys::global();
+    let perf = js_sys::Reflect::get(&global, &JsValue::from_str("performance")).ok()?;
+    if perf.is_undefined() || perf.is_null() {
+        return None;
+    }
+    let origin = js_sys::Reflect::get(&perf, &JsValue::from_str("timeOrigin"))
+        .ok()?
+        .as_f64()?;
+    let now = js_performance_now_ms()?;
+    let epoch = origin + now;
+    (origin.is_finite() && origin > 0.0 && epoch.is_finite()).then_some(epoch)
 }
 
 #[cfg(target_arch = "wasm32")]

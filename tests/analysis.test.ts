@@ -148,7 +148,11 @@ describe("HTTP codec, referrer policy, and reference answers", () => {
 
         const bundle = await loadSafari26IosProfile();
         expect(bundle.answers?.reference).toBe(digest);
+        expect(bundle.challengePageAnswers?.reference).toBe(digest);
         expect(() => validateAnswers(bundle.answers!)).not.toThrow();
+        expect(() =>
+            validateAnswers(bundle.challengePageAnswers!),
+        ).not.toThrow();
 
         const stale = structuredClone(bundle.answers!);
         stale.reference = "deadbeefcafebabe";
