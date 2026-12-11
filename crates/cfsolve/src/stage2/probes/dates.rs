@@ -20,6 +20,10 @@ const YEARS: [i32; 5] = [999, 1060, 1937, 1945, 1989];
 pub struct Fields {
     /// The field reporting each historical year's parsing difference, in program order.
     pub years: IndexMap<String, i32>,
+    /// Whether the probe also stores a new document's `lastModified` and the current time, as
+    /// builds since 9bc446e81c12 do.
+    #[serde(default)]
+    pub modified: bool,
 }
 
 impl Fields {
@@ -87,6 +91,18 @@ impl Fields {
             json!(-now.with_timezone(zone).offset().fix().local_minus_utc() / 60),
         );
         result.insert(reference::DATES_ZONE.to_owned(), json!(name));
+        if self.modified {
+            // A document without a Last-Modified header reports the current local time.
+            let local = now.with_timezone(zone);
+            result.insert(
+                reference::DATES_LAST_MODIFIED.to_owned(),
+                json!(local.naive_local().format("%m/%d/%Y %H:%M:%S").to_string()),
+            );
+            result.insert(
+                reference::DATES_NOW.to_owned(),
+                json!(now.timestamp_millis()),
+            );
+        }
         Ok(result)
     }
 }
@@ -120,7 +136,9 @@ pub(crate) fn recognize(probe: &ProbeView<'_>) -> Option<Fields> {
             (YEARS.contains(&year) && strings.stores(&pair[0])).then(|| (pair[0].clone(), year))
         })
         .collect();
-    (years.len() == YEARS.len()).then_some(Fields { years })
+    let modified = strings.has("lastModified")
+        && strings.stores_all(&[reference::DATES_LAST_MODIFIED, reference::DATES_NOW]);
+    (years.len() == YEARS.len()).then_some(Fields { years, modified })
 }
 
 #[cfg(test)]
